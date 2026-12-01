@@ -26,7 +26,8 @@ export function coordCard(c) {
         <dt>会话 ID</dt><dd><code class="mono">${c.session}</code></dd>
         <dt>关联依据</dt><dd>${(c.sources || []).join("、") || "未知"}</dd>
         <dt>创建时间</dt><dd>${c.created_at_known ? ts(c.created_at) : "创建时间未知"}</dd>
-        ${c.created_meta_stale || c.metadata_fresh === false ? html`<dt>会话信息</dt><dd class="warn">尚未更新 ${c.created_meta_error?.split(":")[0] || ""}</dd>` : nothing}
+        ${c.session_run_source === "external" ? html`<dt>会话信息</dt><dd>关联信息来自 oc-orch 台账，运行状态需在外部工具中查看。</dd>`
+          : c.created_meta_stale || c.metadata_fresh === false ? html`<dt>会话信息</dt><dd class="warn">尚未更新 ${c.created_meta_error?.split(":")[0] || ""}</dd>` : nothing}
         <dt>最近进展</dt><dd>${ts(c.last_update)}</dd>
         <dt>项目租约</dt><dd>${(c.leases || []).length ? c.leases.map(l => html`<div>${l.project} · ${l.valid ? "有效" : "已到期"} ${l.recovery_blocked ? "恢复受阻" : l.failure_count ? `失败 ${l.failure_count} 次` : ""}</div>`) : "暂无"}</dd>
         <dt>调度限制</dt><dd>${(c.gates || []).length ? c.gates.map(gateBadge) : "暂无"}</dd>

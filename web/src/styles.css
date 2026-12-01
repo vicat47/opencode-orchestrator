@@ -44,6 +44,7 @@ nav a[aria-current="page"], nav a:hover { color: white; background: #335255; }
 .header-tools label { color: #e0ebe7; }
 .header-tools button { color: #f5faf8; background: transparent; border-color: #6a8282; }
 .header-tools button:hover:not(:disabled) { background: #39595c; }
+#refreshBtn { inline-size: 6em; flex: none; white-space: nowrap; }
 #health { position: relative; }
 #health summary { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: inherit; }
 #health summary::after { content: "⌄"; }
@@ -76,7 +77,7 @@ section[id] { scroll-margin-top: 80px; }
 .session-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .session-run { flex: none; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; line-height: 1.6; }
 .run-running { color: #176345; background: #e1f3e8; }
-.run-inactive { color: #526361; background: #edf1f0; }
+.run-inactive, .run-external { color: #526361; background: #edf1f0; }
 .run-unknown { color: #805820; background: #faf0db; }
 .workspace-heading h2 { margin: 0; }
 .coord-card h3 { margin: 10px 0 2px; font-size: 20px; }

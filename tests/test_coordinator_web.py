@@ -176,6 +176,33 @@ class TestOverviewStableOrdering(CoordinatorWebBase):
         self.assertEqual(client.get_calls, 3)
 
 
+    def test_external_coordinator_retains_ledger_counts_without_opencode_lookup(self):
+        external = "codex-example"
+        self.ledger.create_task(project="external", title="review", coordinator_session=external)
+        client = _MetaClient()
+        self._start(client)
+        c = self._coords()["coordinators"][0]
+        self.assertEqual((c["session"], c["session_run_source"], c["session_run_state"]),
+                         (external, "external", "unknown"))
+        self.assertIsNone(c["created_meta_error"])
+        self.assertFalse(c["created_meta_stale"])
+        self.assertIsNone(c["online"])
+        self.assertFalse(c["metadata_fresh"])
+        self.assertEqual(c["counts"]["unfinished"], 1)
+        self.assertEqual((client.get_calls, client.active_calls), (0, 0))
+
+        self.ledger.create_task(project="native", title="run", coordinator_session="ses_a")
+        client.sessions["ses_a"] = {"active": True}
+        by_id = {row["session"]: row for row in self._coords()["coordinators"]}
+        self.assertEqual(by_id["ses_a"]["session_run_state"], "running")
+        self.assertEqual(by_id["ses_a"]["session_run_source"], "opencode")
+        self.assertEqual(by_id[external]["session_run_state"], "unknown")
+        self.assertEqual(client.get_calls, 1)
+        st, raw = self.req("/api/coordinator/" + external)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["coordinator"]["session_run_source"], "external")
+
+
 class TestOrderingFallbacks(CoordinatorWebBase):
     def _seed(self):
         for sid, created in (("ses_known_a", 2_000_000_000),

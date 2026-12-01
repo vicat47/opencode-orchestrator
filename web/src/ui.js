@@ -26,13 +26,16 @@ export const displayStatus = value => labels.get(value) ?? (value || "未知");
 export const badge = value => html`<span class=${`badge b-${value || "unknown"}`}>${displayStatus(value)}</span>`;
 const runLabels = new Map([["running", "运行中"], ["inactive", "空闲"], ["unknown", "状态未知"]]);
 export function sessionRunStatus(c, stale) {
+  if (!stale && !c.missing_snapshot && c.session_run_source === "external") {
+    return html`<span class="presence session-run run-external" title="oc-orch 可读取此会话的台账记录，尚无外部工具的实时运行数据。">外部会话 · 状态未接入</span>`;
+  }
   const status = stale || c.missing_snapshot || !runLabels.has(c.session_run_state)
     ? "unknown" : c.session_run_state;
   return html`<span class=${`presence session-run run-${status}`}>${runLabels.get(status)}</span>`;
 }
 export function processStatus(s, stale) {
   if (stale) return {text: "待更新", tone: "warn"};
-  if (s.alive === false) return {text: "未检测到进程", tone: "bad"};
+  if (s.alive === false) return {text: s.pid ? "未运行" : "未检测到进程", tone: "bad"};
   if (s.healthy === true) return {text: "正常", tone: "ok"};
   if (s.alive === true && s.healthy === false) return {text: "心跳异常", tone: "warn"};
   if (s.healthy === false) return {text: "异常", tone: "bad"};

@@ -850,12 +850,15 @@ var displayStatus = (value) => labels.get(value) ?? (value || "\u672A\u77E5");
 var badge = (value) => b2`<span class=${`badge b-${value || "unknown"}`}>${displayStatus(value)}</span>`;
 var runLabels = /* @__PURE__ */ new Map([["running", "\u8FD0\u884C\u4E2D"], ["inactive", "\u7A7A\u95F2"], ["unknown", "\u72B6\u6001\u672A\u77E5"]]);
 function sessionRunStatus(c5, stale) {
+  if (!stale && !c5.missing_snapshot && c5.session_run_source === "external") {
+    return b2`<span class="presence session-run run-external" title="oc-orch 可读取此会话的台账记录，尚无外部工具的实时运行数据。">外部会话 · 状态未接入</span>`;
+  }
   const status = stale || c5.missing_snapshot || !runLabels.has(c5.session_run_state) ? "unknown" : c5.session_run_state;
   return b2`<span class=${`presence session-run run-${status}`}>${runLabels.get(status)}</span>`;
 }
 function processStatus(s5, stale) {
   if (stale) return { text: "\u5F85\u66F4\u65B0", tone: "warn" };
-  if (s5.alive === false) return { text: "\u672A\u68C0\u6D4B\u5230\u8FDB\u7A0B", tone: "bad" };
+  if (s5.alive === false) return { text: s5.pid ? "\u672A\u8FD0\u884C" : "\u672A\u68C0\u6D4B\u5230\u8FDB\u7A0B", tone: "bad" };
   if (s5.healthy === true) return { text: "\u6B63\u5E38", tone: "ok" };
   if (s5.alive === true && s5.healthy === false) return { text: "\u5FC3\u8DF3\u5F02\u5E38", tone: "warn" };
   if (s5.healthy === false) return { text: "\u5F02\u5E38", tone: "bad" };
@@ -1000,7 +1003,7 @@ function coordCard(c5) {
         <dt>会话 ID</dt><dd><code class="mono">${c5.session}</code></dd>
         <dt>关联依据</dt><dd>${(c5.sources || []).join("\u3001") || "\u672A\u77E5"}</dd>
         <dt>创建时间</dt><dd>${c5.created_at_known ? ts(c5.created_at) : "\u521B\u5EFA\u65F6\u95F4\u672A\u77E5"}</dd>
-        ${c5.created_meta_stale || c5.metadata_fresh === false ? b2`<dt>会话信息</dt><dd class="warn">尚未更新 ${c5.created_meta_error?.split(":")[0] || ""}</dd>` : A}
+        ${c5.session_run_source === "external" ? b2`<dt>会话信息</dt><dd>关联信息来自 oc-orch 台账，运行状态需在外部工具中查看。</dd>` : c5.created_meta_stale || c5.metadata_fresh === false ? b2`<dt>会话信息</dt><dd class="warn">尚未更新 ${c5.created_meta_error?.split(":")[0] || ""}</dd>` : A}
         <dt>最近进展</dt><dd>${ts(c5.last_update)}</dd>
         <dt>项目租约</dt><dd>${(c5.leases || []).length ? c5.leases.map((l4) => b2`<div>${l4.project} · ${l4.valid ? "\u6709\u6548" : "\u5DF2\u5230\u671F"} ${l4.recovery_blocked ? "\u6062\u590D\u53D7\u963B" : l4.failure_count ? `\u5931\u8D25 ${l4.failure_count} \u6B21` : ""}</div>`) : "\u6682\u65E0"}</dd>
         <dt>调度限制</dt><dd>${(c5.gates || []).length ? c5.gates.map(gateBadge) : "\u6682\u65E0"}</dd>
@@ -3309,7 +3312,9 @@ var OcOrchApp = class extends i4 {
       <dl class="kv health-detail">
         <dt>状态更新</dt><dd>${state.statusAt ? fmtAge(Date.now() - state.statusAt) + "\u524D" : "\u5C1A\u672A\u8BFB\u53D6"}</dd>
         <dt>会话更新</dt><dd>${state.coordAt ? fmtAge(Date.now() - state.coordAt) + "\u524D" : "\u5C1A\u672A\u8BFB\u53D6"}</dd>
-        <dt>进程 ID</dt><dd>${s5.pid ?? "\u672A\u77E5"}</dd>
+        <dt>${s5.alive === false || state.statusErr ? "\u4E0A\u6B21\u8BB0\u5F55\u7684\u8FDB\u7A0B ID" : "\u8FDB\u7A0B ID"}</dt><dd>${s5.pid ?? "\u672A\u77E5"}</dd>
+        ${s5.last_cycle_at ? b2`<dt>上次调谐</dt><dd>${ts(s5.last_cycle_at)}</dd>` : A}
+        ${!state.statusErr && s5.alive === false ? b2`<dt>后台调度</dt><dd>Web 可独立使用。自动调谐和通知投递可在<a href="#/diagnostics">系统诊断</a>中启动。</dd>` : A}
         <dt>事件连接</dt><dd>${connectionStatus(s5, state.statusErr)}</dd>
         ${svc.base ? b2`<dt>服务地址</dt><dd>${svc.base} ${svc.version || ""}</dd>` : A}
       </dl></details>`;

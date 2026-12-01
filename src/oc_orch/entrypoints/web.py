@@ -757,19 +757,22 @@ class WebServer:
         meta_ok = False
         meta_error: str | None = None
         entries: dict[str, dict] = {}
+        # 台账也接受外部协调标识；OpenCode 的 sessionID 只接受 ses 前缀。
+        opencode_sids = {sid for sid in sids if sid.startswith("ses")}
+        meta, active = {}, None
         try:
-            client = self._coord_client()
-            meta, active = self._coord_meta_ensure(client, sids, now)
+            if opencode_sids:
+                meta, active = self._coord_meta_ensure(
+                    self._coord_client(), sorted(opencode_sids), now)
             meta_ok = True
         except Exception as e:  # 构造失败/全局失败：全部视为未知，不重排
-            meta, active = {}, None
             meta_error = f"{type(e).__name__}: {str(e)[:160]}"
         for sid in sids:
             ent = meta.get(sid) or {}
             fetched_age = now - int(ent.get("fetched_at") or 0)
             # 每入口独立新鲜度：error/missing/老化 → 非 fresh；active 布尔只在
             # fresh 时才是最新事实，否则归为“在线状态未知”，不做陈旧事实冒充。
-            fresh = (not ent.get("error") and not ent.get("missing")
+            fresh = (bool(ent) and not ent.get("error") and not ent.get("missing")
                      and fetched_age <= COORD_META_TTL_MS)
             entries[sid] = {**ent, "_fetched_age_ms": fetched_age, "_fresh": fresh}
         targets_set = set(d["targets"])
@@ -798,8 +801,9 @@ class WebServer:
                 stalled=bool([l for l in d["leases_all"]
                               if l.get("holder_session") == sid
                               and (l.get("failure_count") or 0) > 0]))
-            created_stale = (bool(ent.get("error") or ent.get("missing"))
-                             or ent["_fetched_age_ms"] > COORD_META_STALE_MS)
+            created_stale = sid in opencode_sids and (
+                bool(ent.get("error") or ent.get("missing"))
+                or ent["_fetched_age_ms"] > COORD_META_STALE_MS)
             last_update = max([int(t.get("updated_at") or 0)
                                for t in owns] + [int(l.get("renewed_at") or 0)
                                                  for l in d["leases_all"]
@@ -815,7 +819,9 @@ class WebServer:
                 "created_meta_stale": created_stale,
                 "metadata_fresh": fresh,
                 "online": sid in active if fresh and active is not None else None,
-                "session_run_state": self._session_run_state(sid, active, fresh),
+                "session_run_source": "opencode" if sid in opencode_sids else "external",
+                "session_run_state": (self._session_run_state(sid, active, fresh)
+                                      if sid in opencode_sids else "unknown"),
                 "projects": sorted({t.get("project") for t in owns
                                     if t.get("project")}
                                    | {l.get("project") for l in d["leases_all"]

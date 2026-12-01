@@ -9,7 +9,7 @@ import * as tasksView from "./views/tasks.js";
 import * as diagnosticsView from "./views/diagnostics.js";
 import {state, subscribe, ro} from "./state.js";
 import {parseHash, routeKey, needDetail, navigate, restoreNavigation} from "./router.js";
-import {fmtAge, processStatus, connectionStatus} from "./ui.js";
+import {fmtAge, ts, processStatus, connectionStatus} from "./ui.js";
 import * as data from "./data.js";
 import * as actions from "./actions.js";
 
@@ -223,7 +223,9 @@ export class OcOrchApp extends LitElement {
       <dl class="kv health-detail">
         <dt>状态更新</dt><dd>${state.statusAt ? fmtAge(Date.now() - state.statusAt) + "前" : "尚未读取"}</dd>
         <dt>会话更新</dt><dd>${state.coordAt ? fmtAge(Date.now() - state.coordAt) + "前" : "尚未读取"}</dd>
-        <dt>进程 ID</dt><dd>${s.pid ?? "未知"}</dd>
+        <dt>${s.alive === false || state.statusErr ? "上次记录的进程 ID" : "进程 ID"}</dt><dd>${s.pid ?? "未知"}</dd>
+        ${s.last_cycle_at ? html`<dt>上次调谐</dt><dd>${ts(s.last_cycle_at)}</dd>` : nothing}
+        ${!state.statusErr && s.alive === false ? html`<dt>后台调度</dt><dd>Web 可独立使用。自动调谐和通知投递可在<a href="#/diagnostics">系统诊断</a>中启动。</dd>` : nothing}
         <dt>事件连接</dt><dd>${connectionStatus(s, state.statusErr)}</dd>
         ${svc.base ? html`<dt>服务地址</dt><dd>${svc.base} ${svc.version || ""}</dd>` : nothing}
       </dl></details>`;
