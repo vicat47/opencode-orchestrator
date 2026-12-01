@@ -111,7 +111,9 @@ def render_instructions(record: dict) -> str:
     elif mode == "elastic":
         lines.append("免费路线为主；关键环节只可使用已独立授权的加速资源，不自动升档或付费。")
     else:
-        lines.append("在权限与共同质量底线内缩短预计剩余交付时间；计入排队、上下文重建和协调成本。")
+        lines.append("计入排队、上下文重建和协调成本。在并发上限内，同轮启动输入就绪、"
+                     "写入范围互不重叠且能缩短关键路径的分工。每路约定交付物和检查，"
+                     "前置结果验收后再启动依赖它的工作。")
     lines.extend([
         f"分工并发上限{limits['max_parallel']}，完整候选上限{limits['max_candidates']}，"
         f"可选挑战轮次上限{limits['max_challenge_rounds']}；上限不是必须用满。",

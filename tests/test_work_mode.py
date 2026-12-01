@@ -96,7 +96,10 @@ class WorkModeCliTests(unittest.TestCase):
         self.assertEqual(default.returncode, 0, default.stderr)
         data = json.loads(default.stdout)
         self.assertEqual(data["work_mode"], "latency-first")
-        self.assertIn("latency-first", data["prompt"])
+        self.assertIn(render_work_mode("fast"), data["prompt"])
+        for phrase in ("写入范围互不重叠", "同轮启动", "主协调派单", "前置结果", "集成检查"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, data["prompt"])
         budget = self.run_cli(*base, "--work-mode", "budget")
         self.assertEqual(budget.returncode, 0, budget.stderr)
         data = json.loads(budget.stdout)

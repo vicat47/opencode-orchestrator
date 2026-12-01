@@ -86,6 +86,15 @@ class DeliveryPolicyRuleTests(unittest.TestCase):
             self.assertIn(phrase, text)
         self.assertNotIn("本轮先交付可体验", render_instructions(version()))
 
+    def test_latency_first_projects_parallel_work_with_the_selected_limit(self):
+        value = policy("latency-first")
+        for limit in (1, 3):
+            with self.subTest(limit=limit):
+                value["limits"]["max_parallel"] = limit
+                text = render_instructions(version(value))
+                for phrase in (f"分工并发上限{limit}", "同轮启动", "写入范围互不重叠", "前置结果验收"):
+                    self.assertIn(phrase, text)
+
     def test_corrupt_version_never_produces_instructions(self):
         variants = [{"schema": True}, {"schema": 2}, {"revision": False},
                     {"scope": "unknown"}, {"created_at": -1}, {"actor": []},
