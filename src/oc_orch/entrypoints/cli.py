@@ -29,6 +29,7 @@ from ..composition import (
     load_service,
     make_target_gate,
 )
+from ..domain.coordinator_control import OPENCODE_SESSION_PREFIX
 from ..domain.errors import (
     ActionError,
     ApiError,
@@ -1199,7 +1200,8 @@ def cmd_coordinator(args) -> int:
     if args.action == "claim":
         lease = ctx.ledger.coordinator_lease(args.project)
         old_active = False
-        if lease and lease["holder_session"] != args.session:
+        if (lease and lease["holder_session"] != args.session
+                and lease["holder_session"].startswith(OPENCODE_SESSION_PREFIX)):
             try:
                 old_active = lease["holder_session"] in ctx.client_or_die().active_sessions()
             except Exception:

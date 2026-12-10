@@ -339,6 +339,19 @@ oc-orch rework --task T-xxxx --feedback-file feedback.md
 
 `--dry-run` 可以在不触网的情况下查看派单 prompt；全局 `--json`（放在子命令前，如 `oc-orch --json status`）输出结构化结果，便于脚本消费。
 
+### 在 Codex CLI 中担任主协调者
+
+为项目选择固定标识，例如 `codex-demo`。在 Codex 会话中使用同一个标识认领协调租约、创建任务和读取待办。执行会话由 OpenCode 提供。
+
+```sh
+oc-orch coordinator claim --project demo --session codex-demo
+oc-orch --json inbox --session codex-demo
+```
+
+将项目、协调标识和受管目标交给 Codex。让它使用上面的 inbox 查询，按任务状态调用 `dispatch`、`collect`、`verify` 或 `rework`，处理完成后用 `notify ack <ID>` 确认具体通知。下一轮派单前可通过同一个 `coordinator claim` 续约。接管已有租约时，先确认旧协调者已停止或已隔离，再用 `--takeover --confirm-old-stopped`。
+
+Codex 会话在用户触发的回合中主动查询本地台账。当前自动推送适用于 OpenCode 会话。
+
 ---
 
 ## 10. CLI 地图

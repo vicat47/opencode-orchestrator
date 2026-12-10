@@ -51,6 +51,7 @@ from ..domain.classify import (
     classify_http_error,
     classify_provider_error,
 )
+from ..domain.coordinator_control import OPENCODE_SESSION_PREFIX
 from ..domain.errors import ApiError, LedgerError, TransportError
 from ..domain import execution as execution_rules
 from ..domain import managed_inputs as input_rules
@@ -3588,6 +3589,8 @@ class Supervisor:
             if task.get("coordinator_session") and task["status"] not in ("accepted", "cancelled"):
                 sessions.add(task["coordinator_session"])
         for sid in sorted(sessions):
+            if not sid.startswith(OPENCODE_SESSION_PREFIX):
+                continue
             if sid in active:
                 # 活跃即视为租约心跳；不因“回合未结束”催办
                 for project in self.projects_for_coordinator(sid):
@@ -3873,8 +3876,8 @@ class Supervisor:
             self._reclaim_stale_prepared(now)
         except Exception:
             pass
-        due = self.ledger.due_notifications(now=now,
-                                            limit=int(self.cfg["notification_batch"]) * 3)
+        due = self.ledger.due_notifications(
+            now=now, limit=int(self.cfg["notification_batch"]) * 3, opencode_only=True)
         summary = {"due": len(due), "sent": 0, "failed": 0, "suppressed": 0}
         if not due:
             return summary
@@ -5134,7 +5137,7 @@ class Supervisor:
         for inp in self.ledger.list_pending_inputs(outstanding=True, limit=200):
             sid = inp.get("session_id")
             msg = inp.get("message_id")
-            if not sid or not msg:
+            if not sid or not sid.startswith(OPENCODE_SESSION_PREFIX) or not msg:
                 continue
             input_id = inp["input_id"]
             if inp["admission_state"] == ADMISSION_DELIVERED:
@@ -5237,7 +5240,8 @@ class Supervisor:
 
     def expire_notifications(self) -> None:
         expired = self.ledger.expire_notifications(
-            now=self.clock.now_ms(), ack_timeout=int(self.cfg["ack_timeout"]) * 1000
+            now=self.clock.now_ms(), ack_timeout=int(self.cfg["ack_timeout"]) * 1000,
+            opencode_only=True,
         )
         for n in expired:
             self.ledger.add_alert(

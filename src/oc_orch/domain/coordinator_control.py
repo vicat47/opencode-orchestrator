@@ -31,6 +31,8 @@ import hashlib
 import json
 from typing import Any
 
+OPENCODE_SESSION_PREFIX = "ses"
+
 CONTROL_SCHEMA = 1
 PROJECT_RUNNING = "running"
 PROJECT_PAUSED = "paused"

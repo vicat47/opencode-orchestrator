@@ -16,6 +16,7 @@ import os
 import sqlite3
 from typing import Any, Callable, Iterable
 
+from ..domain.coordinator_control import OPENCODE_SESSION_PREFIX
 from ..domain.errors import LedgerError
 from ..domain import execution as _exec_rules
 from ..domain.rules import (
@@ -2670,7 +2671,8 @@ class Ledger(InputLedger):
             (f"result-ready:{attempt_id}",)).fetchall()
         return _notification_from_row(rows[0]) if len(rows) == 1 else None
 
-    def due_notifications(self, *, now: int, limit: int = 50) -> list[dict]:
+    def due_notifications(self, *, now: int, limit: int = 50,
+                          opencode_only: bool = False) -> list[dict]:
         """到期待投递通知；有效性策略在事务内落地（D1 / 19 类已登记 kind）。
 
         - **有界清理旧积压**：先对 SQL 可证 superseded 的旧代次分批 sweep
@@ -2685,21 +2687,27 @@ class Ledger(InputLedger):
           Supervisor ack 回收。
         - 单次至多取 max(limit*2, _DUE_CANDIDATE_FETCH) 行候选，处理后按原序
           返回 kept[:limit]。
+        - OpenCode 推送在取数窗口前排除外部协调待办，外部协调者从台账读取。
         """
         with transaction(self.conn):
             self._sweep_superseded_in_tx(self.conn, now=now)
         fetch = max(limit * 2, self._DUE_CANDIDATE_FETCH)
+        target_filter = "AND n.target_session GLOB ? " if opencode_only else ""
+        params = [now]
+        if opencode_only:
+            params.append(f"{OPENCODE_SESSION_PREFIX}*")
+        params.append(fetch)
         rows = self.conn.execute(
             "SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id=n.task_id "
             "WHERE n.state IN ('pending','sent') AND n.next_attempt_at<=? "
-            "AND n.target_session IS NOT NULL "
+            f"AND n.target_session IS NOT NULL {target_filter}"
             "AND (t.id IS NULL OR n.attempt_id IS NULL OR n.task_id IS NULL "
             "     OR t.current_attempt_id IS NULL "
             "     OR t.current_attempt_id = n.attempt_id "
             "     OR t.status IN ('paused','cancelled')) "
             "ORDER BY CASE WHEN t.status='paused' THEN 0 ELSE 1 END DESC, "
             "n.priority DESC, n.created_at ASC, n.id ASC LIMIT ?",
-            (now, fetch),
+            params,
         ).fetchall()
         if not rows:
             return []
@@ -2858,20 +2866,25 @@ class Ledger(InputLedger):
                 self._audit(self.conn, "supervisor", "notification.dead", "notification",
                             nid, "inflight", "dead", {"error": error[:300], "owner": owner})
 
-    def expire_notifications(self, *, now: int, ack_timeout: int) -> list[dict]:
+    def expire_notifications(self, *, now: int, ack_timeout: int,
+                             opencode_only: bool = False) -> list[dict]:
         """已投递但超过 ack 期限且用尽次数的通知 → dead，并返回需要告警的项。"""
+        target_filter = " AND target_session GLOB ?" if opencode_only else ""
+        params = [ack_timeout, now]
+        if opencode_only:
+            params.append(f"{OPENCODE_SESSION_PREFIX}*")
         rows = self.conn.execute(
             "SELECT * FROM notifications WHERE state='sent' AND attempts>=max_attempts "
-            "AND COALESCE(sent_at,0) + ? <= ?",
-            (ack_timeout, now),
+            "AND COALESCE(sent_at,0) + ? <= ?" + target_filter,
+            params,
         ).fetchall()
         out = []
         for row in rows:
             with transaction(self.conn):
                 cur = self.conn.execute(
                     "UPDATE notifications SET state='dead', last_error='unacked-timeout' "
-                    "WHERE id=? AND state='sent'",
-                    (row["id"],),
+                    "WHERE id=? AND state='sent' AND target_session IS ?",
+                    (row["id"], row["target_session"]),
                 )
                 if cur.rowcount:
                     self._audit(self.conn, "system", "notification.expired", "notification",
@@ -3070,7 +3083,8 @@ class Ledger(InputLedger):
                             f"项目 {project} 的协调者租约由 {current['holder_session']} 持有",
                             {"lease": current},
                         )
-                    if takeover and not old_confirmed_stopped:
+                    external_holder = not current["holder_session"].startswith(OPENCODE_SESSION_PREFIX)
+                    if (takeover or external_holder) and not (takeover and old_confirmed_stopped):
                         raise LedgerError(
                             "TAKEOVER_NOT_CONFIRMED",
                             "接管必须确认旧协调者已停止或已隔离",

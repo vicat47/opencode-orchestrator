@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 from oc_orch.client import TransportError
 from oc_orch.config import DEFAULTS
+from oc_orch.ledger import LedgerError
 from oc_orch.supervisor import Supervisor
 from oc_orch.wake_policy import should_suppress_wake
 
@@ -47,17 +48,59 @@ class WakeRuntimeBase(unittest.TestCase):
         self.ledger = self.sup.ledger
 
     def enqueue(self, key, *, kind="stall", task=None, attempt=None,
-                target="ses_coord", priority=5, payload=None):
+                target="ses_coord", priority=5, payload=None, max_attempts=3):
         return self.ledger.enqueue_notification(
             kind=kind, target_session=target, dedupe_key=key,
             payload=payload or {"summary": key}, project="p",
             task_id=task["id"] if task else None,
             attempt_id=attempt["id"] if attempt else None,
-            priority=priority,
+            priority=priority, max_attempts=max_attempts,
         )
 
     def alert_kinds(self):
         return [a["kind"] for a in self.ledger.list_alerts(state="new", limit=200)]
+
+
+class TestExternalCoordinator(WakeRuntimeBase):
+    def test_external_backlog_does_not_consume_opencode_wake_window(self):
+        for i in range(260):
+            self.enqueue(f"external-{i}", target="codex-demo", priority=9)
+        native = self.enqueue("native", priority=1)
+
+        self.assertEqual(self.sup.dispatch_notifications()["sent"], 1)
+        self.assertEqual(self.ledger.get_notification(native["id"])["state"], "sent")
+        notes = self.ledger.list_notifications(target_session="codex-demo", limit=300)
+        self.assertEqual(len(notes), 260)
+        self.assertEqual({(n["state"], n["attempts"]) for n in notes}, {("pending", 0)})
+
+    def test_old_sent_notification_can_be_read_after_handoff_to_external(self):
+        self.ledger.claim_coordinator(project="p", session_id="ses_coord", actor="test")
+        n = self.enqueue("native-then-external", max_attempts=1)
+        self.ledger.claim_notifications([n["id"]], "test")
+        self.ledger.mark_notification_sent(n["id"], message_id="msg_old",
+                                            next_attempt_at=self.clock.now_ms(), owner="test")
+        self.assertEqual(self.ledger.get_notification(n["id"])["state"], "sent")
+        self.ledger.claim_coordinator(project="p", session_id="codex-demo", actor="test",
+                                      takeover=True, old_confirmed_stopped=True)
+        self.clock.advance(seconds=int(DEFAULTS["ack_timeout"]) + 1)
+
+        self.sup.expire_notifications()
+
+        row = self.ledger.get_notification(n["id"])
+        self.assertEqual((row["target_session"], row["state"], row["message_id"], row["attempts"]),
+                         ("codex-demo", "sent", "msg_old", n["max_attempts"]))
+
+    def test_expired_external_lease_requires_confirmed_takeover(self):
+        first = self.ledger.claim_coordinator(project="p", session_id="codex-demo",
+                                              actor="test", ttl=1)
+        self.clock.advance(seconds=2)
+        with self.assertRaises(LedgerError) as refused:
+            self.ledger.claim_coordinator(project="p", session_id="ses_coord", actor="test")
+        self.assertEqual(refused.exception.code, "TAKEOVER_NOT_CONFIRMED")
+        changed = self.ledger.claim_coordinator(project="p", session_id="ses_coord", actor="test",
+                                                takeover=True, old_confirmed_stopped=True)
+        self.assertEqual(changed["holder_session"], "ses_coord")
+        self.assertEqual(changed["epoch"], first["epoch"] + 1)
 
 
 class TestShouldSuppressWakeKnownFlag(unittest.TestCase):

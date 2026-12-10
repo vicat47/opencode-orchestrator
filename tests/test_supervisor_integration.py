@@ -12,10 +12,13 @@
 """
 from __future__ import annotations
 
+import io
+import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
@@ -23,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
 from oc_orch.client import ApiError, TransportError
 from oc_orch.composition import application
 from oc_orch.config import DEFAULTS
+from oc_orch.entrypoints.cli import main
 from oc_orch.ledger import LedgerError
 from oc_orch.supervisor import Supervisor
 from oc_orch.util import now_ms
@@ -474,15 +478,23 @@ class TestClosedLoopWithAppServices(SupervisorBase):
     def test_g1_dispatch_observe_collect_verify_accepted(self):
         """G1 闭环：task → application.dispatch(fake) → observe terminal →
         collect → verify accepted，持久通知/审计完整。"""
+        self._check_closed_loop("ses_c")
+
+    def test_external_coordinator_inbox_to_verified_worker_result(self):
+        self._check_closed_loop("codex-demo", external=True)
+
+    def _check_closed_loop(self, coordinator, *, external=False):
         site = os.path.join(self.tmp, "site")
         os.makedirs(site, exist_ok=True)
+        if external:
+            self.ledger.claim_coordinator(project="p", session_id=coordinator, actor="test")
         task = self.ledger.create_task(
             project="p", title="闭环", objective="产出 out.txt",
-            acceptance=["out.txt 存在"], coordinator_session="ses_c",
+            acceptance=["out.txt 存在"], coordinator_session=coordinator,
             write_scope=[site])
         app = application(self.ledger, lambda: self.client, self.cfg,
                           clock=self.clock)
-        out = app.dispatch(task["id"], directory=site, coordinator="ses_c",
+        out = app.dispatch(task["id"], directory=site, coordinator=coordinator,
                            prompt="完成测试任务", deliverables=["out.txt"])
         self.assertTrue(out["ok"])
         attempt_id, session_id = out["attempt_id"], out["session_id"]
@@ -499,7 +511,21 @@ class TestClosedLoopWithAppServices(SupervisorBase):
         t1 = self.clock.now_ms()
         self.client.set_session(session_id, outcome="succeeded",
                                 time_={"updated": t1, "idle": t1, "busy": t0})
-        self.sup.cycle(dispatch=True)
+        with (patch.object(self.client, "get_session", wraps=self.client.get_session) as get_session,
+              patch.object(self.client, "inbox", wraps=self.client.inbox) as inbox):
+            self.sup.cycle(dispatch=True)
+        if external:
+            self.assertNotIn(coordinator, [call.args[0] for call in get_session.call_args_list])
+            self.assertNotIn(coordinator, [call.args[0] for call in inbox.call_args_list])
+            self.assertEqual(len(self.client.prompt_calls), 1)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["--home", self.tmp, "--json", "inbox", "--session", coordinator]), 0)
+            notes = json.loads(output.getvalue())["notifications"]
+            (result,) = [n for n in notes if n["kind"] == "execution_succeeded"]
+            self.assertEqual((result["target_session"], result["attempt_id"],
+                              result["state"], result["attempts"]),
+                             (coordinator, attempt_id, "pending", 0))
         att = self.ledger.get_attempt(attempt_id)
         self.assertEqual(att["status"], "terminal_succeeded")
 
@@ -507,6 +533,8 @@ class TestClosedLoopWithAppServices(SupervisorBase):
             f.write("ok")
         got = app.collect(attempt_id)
         self.assertEqual(got["status"], "result_collected")
+        if external:
+            self.assertEqual(self.ledger.get_notification(result["id"])["state"], "pending")
         v = app.verify(attempt_id, passed=True)
         self.assertTrue(v["ok"])
         att = self.ledger.get_attempt(attempt_id)

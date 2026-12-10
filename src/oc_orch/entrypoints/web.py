@@ -48,6 +48,7 @@ from ..composition import (
     open_application,
     read_session_window,
 )
+from ..domain.coordinator_control import OPENCODE_SESSION_PREFIX
 from ..domain.errors import ActionError, ApiError, LedgerError, OrchError, TransportError
 from ..runtime.supervisor import supervisor_status
 from ..util import atomic_write, ensure_home, json_dumps, now_ms
@@ -758,7 +759,7 @@ class WebServer:
         meta_error: str | None = None
         entries: dict[str, dict] = {}
         # 台账也接受外部协调标识；OpenCode 的 sessionID 只接受 ses 前缀。
-        opencode_sids = {sid for sid in sids if sid.startswith("ses")}
+        opencode_sids = {sid for sid in sids if sid.startswith(OPENCODE_SESSION_PREFIX)}
         meta, active = {}, None
         try:
             if opencode_sids:
